@@ -21,34 +21,38 @@ Below is an unedited replay of live telemetry streamed from the NXP FRDM-MCXN947
 
 ## System Architecture
 
-```mermaid
-flowchart TD
-    subgraph SENSORS["Hardware Sensors (Zero Cameras / Privacy-Preserving)"]
-        R["HLK-LD2410 24 GHz FMCW Radar\nUART 256k · 50x16 Range Gates"]
-        T["ST VL53L5CX 8x8 ToF LiDAR\nI2C 400k · 15x8x8 Depth Grid"]
-    end
-
-    subgraph NPU["NXP eIQ Neutron NPU (92.4% Offload · 4.76 ms)"]
-        BA["Branch A: 1D Dilated TC-ResNet\nd in {1, 2, 4, 8} + Temporal Attention -> 32-dim"]
-        BB["Branch B: 2D Spatial Micro-Conv\n15x Shared batch=1 Conv2D + GAP + Attn -> 16-dim"]
-        FUS["Multi-Modal Fusion Classifier\n48-dim -> INT8 Logits"]
-    end
-
-    subgraph CPU["ARM Cortex-M33 (Zephyr RTOS · 141 us)"]
-        KIN["2D Vertical-Collapse Kinematic Filter\n85th-Pct Dynamic Background + Centroid Drop"]
-        DEC{"Hybrid Decision Gate\nMargin >= 15 AND KDROP == 1"}
-    end
-
-    OUT["Real-Time Alert Dispatch\nOnboard LED + Lossless UART / PlotJuggler UDP"]
-
-    R --> BA
-    T --> BB
-    T --> KIN
-    BA --> FUS
-    BB --> FUS
-    FUS --> DEC
-    KIN --> DEC
-    DEC --> OUT
+```text
+┌──────────────────────────────┐     ┌─────────────────────────────────────────────────┐
+│ 24 GHz FMCW Radar HLK-LD2410 │     │ 8x8 Multi-Zone ToF LiDAR (ST VL53L5CX)          │
+│ UART 256k | 50x16 Energy     │     │ I2C 400k | 15x8x8 Depth Grid (Zero Cameras)     │
+└──────────────┬───────────────┘     └─────┬──────────────────────────────┬────────────┘
+               │                           │                              │
+               ▼                           ▼                              │
+┌─────────────────────────────────────────────────────────┐               │
+│ NXP eIQ Neutron NPU (92.4% Offload | 4.76 ms | 9.4 KB)  │               │
+│ ┌─────────────────────────┐ ┌─────────────────────────┐ │               ▼
+│ │ Branch A: 1D TC-ResNet  │ │ Branch B: 2D Micro-Conv │ │  ┌─────────────────────────┐
+│ │ d={1,2,4,8} + Attn->32  │ │ 15x Conv2D + Attn -> 16 │ │  │ ARM Cortex-M33 (141 us) │
+│ └────────────┬────────────┘ └────────────┬────────────┘ │  │ 2D Kinematic Guardrail  │
+│              └─────────────┬─────────────┘              │  │ Zero-FPU | 0 Hardcoded  │
+│                            ▼                            │  │ 85th-Pct Bg + Centroid  │
+│              ┌───────────────────────────┐              │  └────────────┬────────────┘
+│              │ Fusion Classifier (48->4) │              │               │
+│              │ INT8 Logits (0 Bias)      │              │               │
+│              └─────────────┬─────────────┘              │               │
+└────────────────────────────┼────────────────────────────┘               │
+                             └──────────────────────┬─────────────────────┘
+                                                    ▼
+                               ┌─────────────────────────────────────────┐
+                               │ Complementary Hybrid Fusion Gate        │
+                               │ NN Margin: (Fall - Normal) >= +15       │
+                               │ AND 2D Vertical-Collapse (KDROP == 1)   │
+                               └────────────────────┬────────────────────┘
+                                                    ▼
+                               ┌─────────────────────────────────────────┐
+                               │ Real-Time Alert & Lossless Telemetry    │
+                               │ Onboard RGB LED + UART (@TEL) -> UDP    │
+                               └─────────────────────────────────────────┘
 ```
 
 ---
